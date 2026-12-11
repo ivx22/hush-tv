@@ -93,8 +93,7 @@ public class HushVpnService extends VpnService {
                 .addDnsServer(DNS_ADDR)
                 .addRoute(DNS_ADDR, 32)          // only DNS enters the tunnel
                 .allowFamily(OsConstants.AF_INET6) // IPv6 keeps flowing normally
-                .setMtu(4096)
-                .setBlocking(false)
+                .setMtu(4096)                     // the tunnel fd is non-blocking by default
                 .setMetered(false)                // otherwise apps think Wi-Fi is metered
                 .setConfigureIntent(PendingIntent.getActivity(this, 0,
                         new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
@@ -121,7 +120,7 @@ public class HushVpnService extends VpnService {
         reader = new Thread(this::readLoop, "hush-tun");
         reader.start();
         sched = Executors.newSingleThreadScheduledExecutor();
-        sched.scheduleWithFixedDelay(this::periodic, 20, 600, TimeUnit.SECONDS);
+        sched.scheduleWithFixedDelay(this::periodic, 20, 60, TimeUnit.SECONDS);
         Log.i(TAG, "tunnel up");
     }
 
@@ -259,8 +258,8 @@ public class HushVpnService extends VpnService {
     }
 
     private Notification notification() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("hush", "Protection", NotificationManager.IMPORTANCE_LOW));
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel("hush", "Protection", NotificationManager.IMPORTANCE_LOW));
         return new Notification.Builder(this, "hush")
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("Hush is blocking ads and trackers")

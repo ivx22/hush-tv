@@ -56,17 +56,18 @@ public class RulesActivity extends Activity {
     }
 
     private void refresh() {
-        int red = getColor(R.color.red), green = getColor(R.color.green), muted = getColor(R.color.muted);
+        int red = getColor(R.color.red), green = getColor(R.color.green);
+        int text = getColor(R.color.text), muted = getColor(R.color.muted);
         List<RowAdapter.Row> rows = new ArrayList<>();
-        for (String d : Prefs.rules(this, Prefs.BLOCK)) rows.add(new RowAdapter.Row("BLOCK   " + d, null, red, d));
-        for (String d : Prefs.rules(this, Prefs.ALLOW)) rows.add(new RowAdapter.Row("ALLOW   " + d, null, green, d));
+        for (String d : Prefs.rules(this, Prefs.BLOCK)) rows.add(new RowAdapter.Row(d, "Blocked", text, red, d));
+        for (String d : Prefs.rules(this, Prefs.ALLOW)) rows.add(new RowAdapter.Row(d, "Allowed", text, green, d));
         if (rows.isEmpty()) {
-            RowAdapter.Row r = new RowAdapter.Row("No rules yet", "Add one with the buttons above, or from the Live log.", muted, null);
+            RowAdapter.Row r = new RowAdapter.Row("No rules yet", "Add one above, or from the Live log.", muted, 0, null);
             r.clickable = false;
             rows.add(r);
         }
         for (String d : Filter.BUILT_IN_ALLOW) {
-            RowAdapter.Row r = new RowAdapter.Row("ALLOW   " + d, "Built in: Android needs it to check the connection", muted, null);
+            RowAdapter.Row r = new RowAdapter.Row(d, "Always allowed: Android needs it to check the connection", muted, green, null);
             r.clickable = false;
             rows.add(r);
         }

@@ -68,7 +68,7 @@ final class QueryLog {
 
     static synchronized List<Map.Entry<String, Integer>> top(boolean apps, int n) {
         List<Map.Entry<String, Integer>> l = new ArrayList<>((apps ? blockedApps : blockedDomains).entrySet());
-        l.sort((a, b) -> b.getValue() - a.getValue());
+        java.util.Collections.sort(l, (a, b) -> b.getValue() - a.getValue());
         List<Map.Entry<String, Integer>> out = new ArrayList<>();
         for (int i = 0; i < Math.min(n, l.size()); i++) {
             out.add(new java.util.AbstractMap.SimpleImmutableEntry<>(l.get(i).getKey(), l.get(i).getValue()));
