@@ -1,0 +1,11 @@
+<resources>
+    <color name="bg">#0B1220</color>
+    <color name="card">#131D2B</color>
+    <color name="card_focus">#22344A</color>
+    <color name="text">#E8EEF5</color>
+    <color name="muted">#8A9BB0</color>
+    <color name="green">#3DDC97</color>
+    <color name="red">#FF6B6B</color>
+    <color name="amber">#FFC857</color>
+    <color name="accent">#4FC3F7</color>
+</resources>
