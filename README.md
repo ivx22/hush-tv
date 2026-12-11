@@ -19,7 +19,7 @@ Any Android TV or Google TV device on **Android 13 or newer**, e.g. Google TV St
 ./install.sh <tv-ip:port>
 ```
 
-Needs JDK 17, Android SDK 35 and ADB debugging on the TV. The script grants the VPN permission via `appops` (most TVs have no VPN consent screen) and turns off Private DNS if it's set to a provider (it would bypass Hush). To install a prebuilt APK instead: `APK=hush.apk ./install.sh <tv-ip:port>`.
+Needs JDK 17, Android SDK 35 and ADB debugging on the TV. The script grants the VPN permission via `appops` (most TVs have no VPN consent screen) and turns off Private DNS if it's set to a provider (it would bypass Hush). To install a prebuilt APK from [Releases](https://github.com/ivx22/hush-tv/releases) instead: `APK=hush-1.1.apk ./install.sh <tv-ip:port>`.
 
 Uninstall: `adb shell pm uninstall tv.hush.blocker`
 
