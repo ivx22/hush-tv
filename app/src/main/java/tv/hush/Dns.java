@@ -3,55 +3,132 @@ package tv.hush;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** A DNS query as it arrived on the tunnel: IPv4 + UDP around a DNS message. */
+/** A packet from the tunnel: IPv4 or IPv6, carrying a DNS query over UDP, or TCP to refuse. */
 final class Packet {
+    static final int TCP = 6, UDP = 17;
+    private static final int FIN = 0x01, SYN = 0x02, RST = 0x04, ACK = 0x10;
     private static final AtomicInteger IP_ID = new AtomicInteger();
 
-    final byte[] srcIp = new byte[4], dstIp = new byte[4];
+    int version, proto;              // 4 or 6; TCP or UDP
+    byte[] srcIp, dstIp;             // 4 or 16 bytes
     int srcPort, dstPort;
-    byte[] payload;
+    byte[] payload;                  // UDP payload
+    private long tcpSeq, tcpAck;
+    private int tcpFlags, tcpLen;
 
     static Packet parse(byte[] b, int n) {
-        if (n < 28 || ((b[0] >> 4) & 0xF) != 4) return null;
-        int ihl = (b[0] & 0x0F) * 4;
-        if (ihl < 20 || n < ihl + 8) return null;
-        if ((b[9] & 0xFF) != 17) return null; // UDP only
-        int total = u16(b, 2);
-        if (total < ihl + 8 || total > n) return null;
-        if ((u16(b, 6) & 0x3FFF) != 0) return null; // fragments: DNS queries never are
+        if (n < 20) return null;
         Packet p = new Packet();
-        System.arraycopy(b, 12, p.srcIp, 0, 4);
-        System.arraycopy(b, 16, p.dstIp, 0, 4);
-        p.srcPort = u16(b, ihl);
-        p.dstPort = u16(b, ihl + 2);
-        int udpLen = u16(b, ihl + 4);
-        if (udpLen < 8 || ihl + udpLen > total) return null;
-        p.payload = Arrays.copyOfRange(b, ihl + 8, ihl + udpLen);
+        int off, end;
+        p.version = (b[0] >> 4) & 0xF;
+        if (p.version == 4) {
+            int ihl = (b[0] & 0x0F) * 4, total = u16(b, 2);
+            if (ihl < 20 || total < ihl || total > n) return null;
+            if ((u16(b, 6) & 0x3FFF) != 0) return null; // fragments: DNS queries and SYNs never are
+            p.proto = b[9] & 0xFF;
+            p.srcIp = Arrays.copyOfRange(b, 12, 16);
+            p.dstIp = Arrays.copyOfRange(b, 16, 20);
+            off = ihl;
+            end = total;
+        } else if (p.version == 6) {
+            if (n < 40 || 40 + u16(b, 4) > n) return null;
+            p.proto = b[6] & 0xFF; // extension headers are not used by DNS or TCP handshakes
+            p.srcIp = Arrays.copyOfRange(b, 8, 24);
+            p.dstIp = Arrays.copyOfRange(b, 24, 40);
+            off = 40;
+            end = 40 + u16(b, 4);
+        } else {
+            return null;
+        }
+        if (p.proto == UDP) {
+            if (end - off < 8) return null;
+            int udpLen = u16(b, off + 4);
+            if (udpLen < 8 || off + udpLen > end) return null;
+            p.payload = Arrays.copyOfRange(b, off + 8, off + udpLen);
+        } else if (p.proto == TCP) {
+            if (end - off < 20) return null;
+            int hdr = ((b[off + 12] >> 4) & 0xF) * 4;
+            if (hdr < 20 || off + hdr > end) return null;
+            p.tcpSeq = u32(b, off + 4);
+            p.tcpAck = u32(b, off + 8);
+            p.tcpFlags = b[off + 13] & 0xFF;
+            p.tcpLen = end - off - hdr;
+        } else {
+            return null;
+        }
+        p.srcPort = u16(b, off);
+        p.dstPort = u16(b, off + 2);
         return p;
     }
 
-    /** Wraps a DNS answer in IPv4 + UDP headers addressed back to the asker. */
+    /** Wraps a DNS answer in IP + UDP headers addressed back to the asker. */
     byte[] reply(byte[] dns) {
-        int udpLen = 8 + dns.length, total = 20 + udpLen;
-        byte[] o = new byte[total];
-        o[0] = 0x45;
-        put16(o, 2, total);
-        put16(o, 4, IP_ID.incrementAndGet() & 0xFFFF);
-        put16(o, 6, 0x4000); // don't fragment
-        o[8] = 64;
-        o[9] = 17;
-        System.arraycopy(dstIp, 0, o, 12, 4);
-        System.arraycopy(srcIp, 0, o, 16, 4);
-        put16(o, 10, checksum(o, 0, 20, 0));
-        put16(o, 20, dstPort);
-        put16(o, 22, srcPort);
-        put16(o, 24, udpLen);
-        System.arraycopy(dns, 0, o, 28, dns.length);
-        long pseudo = 17 + udpLen;
-        for (int k = 12; k < 20; k += 2) pseudo += u16(o, k);
-        int cs = checksum(o, 20, udpLen, pseudo);
-        put16(o, 26, cs == 0 ? 0xFFFF : cs);
+        int len = 8 + dns.length;
+        byte[] o = header(UDP, len);
+        int off = o.length - len;
+        put16(o, off, dstPort);
+        put16(o, off + 2, srcPort);
+        put16(o, off + 4, len);
+        System.arraycopy(dns, 0, o, off + 8, dns.length);
+        int cs = checksum(o, off, len, pseudo(o, UDP, len));
+        put16(o, off + 6, cs == 0 ? 0xFFFF : cs);
         return o;
+    }
+
+    /**
+     * A TCP reset (RFC 793), so encrypted DNS and DNS over TCP fail at once and the app falls back
+     * to a normal lookup instead of waiting for a timeout. Null for an incoming reset.
+     */
+    byte[] reset() {
+        if (proto != TCP || (tcpFlags & RST) != 0) return null;
+        byte[] o = header(TCP, 20);
+        int off = o.length - 20;
+        put16(o, off, dstPort);
+        put16(o, off + 2, srcPort);
+        if ((tcpFlags & ACK) != 0) {
+            put32(o, off + 4, tcpAck);
+            o[off + 13] = RST;
+        } else {
+            long seqLen = tcpLen + ((tcpFlags & SYN) != 0 ? 1 : 0) + ((tcpFlags & FIN) != 0 ? 1 : 0);
+            put32(o, off + 8, (tcpSeq + seqLen) & 0xFFFFFFFFL);
+            o[off + 13] = RST | ACK;
+        }
+        o[off + 12] = 0x50; // 20-byte header
+        put16(o, off + 16, checksum(o, off, 20, pseudo(o, TCP, 20)));
+        return o;
+    }
+
+    private byte[] header(int proto, int len) {
+        byte[] o;
+        if (version == 4) {
+            o = new byte[20 + len];
+            o[0] = 0x45;
+            put16(o, 2, 20 + len);
+            put16(o, 4, IP_ID.incrementAndGet() & 0xFFFF);
+            put16(o, 6, 0x4000); // don't fragment
+            o[8] = 64;
+            o[9] = (byte) proto;
+            System.arraycopy(dstIp, 0, o, 12, 4);
+            System.arraycopy(srcIp, 0, o, 16, 4);
+            put16(o, 10, checksum(o, 0, 20, 0));
+        } else {
+            o = new byte[40 + len];
+            o[0] = 0x60;
+            put16(o, 4, len);
+            o[6] = (byte) proto;
+            o[7] = 64;
+            System.arraycopy(dstIp, 0, o, 8, 16);
+            System.arraycopy(srcIp, 0, o, 24, 16);
+        }
+        return o;
+    }
+
+    /** Sum of the pseudo-header both IPv4 and IPv6 put in front of TCP and UDP checksums. */
+    long pseudo(byte[] o, int proto, int len) {
+        long sum = proto + len;
+        int from = version == 4 ? 12 : 8, to = version == 4 ? 20 : 40;
+        for (int k = from; k < to; k += 2) sum += u16(o, k);
+        return sum;
     }
 
     static int checksum(byte[] b, int off, int len, long initial) {
@@ -67,9 +144,18 @@ final class Packet {
         return ((b[i] & 0xFF) << 8) | (b[i + 1] & 0xFF);
     }
 
+    static long u32(byte[] b, int i) {
+        return ((long) u16(b, i) << 16) | u16(b, i + 2);
+    }
+
     static void put16(byte[] b, int i, int v) {
         b[i] = (byte) (v >> 8);
         b[i + 1] = (byte) v;
+    }
+
+    static void put32(byte[] b, int i, long v) {
+        put16(b, i, (int) (v >> 16));
+        put16(b, i + 2, (int) v);
     }
 }
 

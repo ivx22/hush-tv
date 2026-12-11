@@ -132,4 +132,67 @@ public class CoreTest {
         assertEquals("example.co.in", Domains.parent("x.example.co.in"));
         assertEquals("example.com", Domains.parent("example.com"));
     }
+
+    /** A DNS query sent straight to Google over IPv6 is answered from Google's address. */
+    @Test public void answersIpv6Queries() throws Exception {
+        byte[] dns = query("example.com", 28, false);
+        byte[] ip = new byte[48 + dns.length];
+        ip[0] = 0x60; Packet.put16(ip, 4, 8 + dns.length); ip[6] = 17; ip[7] = 64;
+        byte[] src = java.net.InetAddress.getByName("fd68:7573:6800::1").getAddress();
+        byte[] dst = java.net.InetAddress.getByName("2001:4860:4860::8888").getAddress();
+        System.arraycopy(src, 0, ip, 8, 16); System.arraycopy(dst, 0, ip, 24, 16);
+        Packet.put16(ip, 40, 40001); Packet.put16(ip, 42, 53); Packet.put16(ip, 44, 8 + dns.length);
+        System.arraycopy(dns, 0, ip, 48, dns.length);
+
+        Packet p = Packet.parse(ip, ip.length);
+        assertNotNull(p);
+        assertEquals(6, p.version);
+        assertArrayEquals(dns, p.payload);
+
+        byte[] r = p.reply(new byte[]{9, 8, 7});
+        assertEquals(6, (r[0] >> 4) & 0xF);
+        assertEquals(11, Packet.u16(r, 4));                                   // payload length
+        assertArrayEquals(dst, Arrays.copyOfRange(r, 8, 24));                 // from Google's address
+        assertArrayEquals(src, Arrays.copyOfRange(r, 24, 40));
+        assertEquals(0, Packet.checksum(r, 40, 11, p.pseudo(r, 17, 11)));    // UDP checksum
+    }
+
+    /** Encrypted DNS to a public server is refused with a reset the kernel accepts. */
+    @Test public void refusesTcpWithValidResets() throws Exception {
+        // IPv4 SYN from port 41000 to 1.1.1.1:443, seq 1000
+        byte[] syn = new byte[40];
+        syn[0] = 0x45; Packet.put16(syn, 2, 40); syn[8] = 64; syn[9] = 6;
+        byte[] a = {10, 111, (byte) 222, 1}, b = {1, 1, 1, 1};
+        System.arraycopy(a, 0, syn, 12, 4); System.arraycopy(b, 0, syn, 16, 4);
+        Packet.put16(syn, 20, 41000); Packet.put16(syn, 22, 443); Packet.put32(syn, 24, 1000);
+        syn[32] = 0x50; syn[33] = 0x02;
+
+        Packet p = Packet.parse(syn, syn.length);
+        assertEquals(Packet.TCP, p.proto);
+        byte[] r = p.reset();
+        assertEquals(0, Packet.checksum(r, 0, 20, 0));                        // IPv4 header
+        assertEquals(0, Packet.checksum(r, 20, 20, p.pseudo(r, 6, 20)));      // TCP checksum
+        assertEquals(443, Packet.u16(r, 20));
+        assertEquals(41000, Packet.u16(r, 22));
+        assertEquals(0, Packet.u32(r, 24));                                   // seq 0
+        assertEquals(1001, Packet.u32(r, 28));                                // acks the SYN
+        assertEquals(0x14, r[33]);                                            // RST + ACK
+
+        // IPv6 segment carrying ACK: the reset takes its sequence number from that ACK
+        byte[] seg = new byte[60];
+        seg[0] = 0x60; Packet.put16(seg, 4, 20); seg[6] = 6; seg[7] = 64;
+        System.arraycopy(java.net.InetAddress.getByName("fd68:7573:6800::1").getAddress(), 0, seg, 8, 16);
+        System.arraycopy(java.net.InetAddress.getByName("2606:4700:4700::1111").getAddress(), 0, seg, 24, 16);
+        Packet.put16(seg, 40, 41001); Packet.put16(seg, 42, 853);
+        Packet.put32(seg, 44, 5000); Packet.put32(seg, 48, 0xFFFFFFF0L);
+        seg[52] = 0x50; seg[53] = 0x10;
+        Packet q = Packet.parse(seg, seg.length);
+        byte[] r6 = q.reset();
+        assertEquals(0, Packet.checksum(r6, 40, 20, q.pseudo(r6, 6, 20)));
+        assertEquals(0xFFFFFFF0L, Packet.u32(r6, 44));
+        assertEquals(0x04, r6[53]);                                           // RST only
+
+        seg[53] = 0x04;                                                       // never answer a reset
+        assertNull(Packet.parse(seg, seg.length).reset());
+    }
 }

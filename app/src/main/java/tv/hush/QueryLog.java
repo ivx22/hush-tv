@@ -15,12 +15,14 @@ final class QueryLog {
     static final class Entry {
         final long time;
         final String app, domain;
+        final String via; // public DNS server the app tried to use directly, or null
         final int qtype, verdict, ms;
 
-        Entry(long time, String app, String domain, int qtype, int verdict, int ms) {
+        Entry(long time, String app, String domain, String via, int qtype, int verdict, int ms) {
             this.time = time;
             this.app = app;
             this.domain = domain;
+            this.via = via;
             this.qtype = qtype;
             this.verdict = verdict;
             this.ms = ms;

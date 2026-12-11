@@ -98,8 +98,15 @@ public class MainActivity extends Activity {
         Upstream up = Upstream.byId(Prefs.upstream(this));
         Ui.menu(this, "Settings", new String[]{
                 "DNS provider:  " + up.shortName,
-                "Update lists automatically:  " + AUTO_NAMES[autoIndex()]}, i -> {
-            if (i == 0) {
+                "Update lists automatically:  " + AUTO_NAMES[autoIndex()],
+                "Stop apps bypassing Hush:  " + (Prefs.bypassProtection(this) ? "On" : "Off")}, i -> {
+            if (i == 2) {
+                Ui.choose(this, "Catch lookups apps send straight to Google, Cloudflare and other public DNS",
+                        new String[]{"On (recommended)", "Off"}, Prefs.bypassProtection(this) ? 0 : 1, k -> {
+                            Prefs.setBypassProtection(this, k == 0);
+                            HushVpnService.restart(this);
+                        });
+            } else if (i == 0) {
                 String[] names = new String[Upstream.ALL.length];
                 for (int k = 0; k < names.length; k++) names[k] = Upstream.ALL[k].name;
                 Ui.choose(this, "Send allowed lookups to (encrypted)", names,
