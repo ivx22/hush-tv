@@ -1,11 +1,11 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape><solid android:color="#FFFFFF" /><corners android:radius="12dp" /></shape>
+        <shape><solid android:color="#FFFFFF" /><corners android:radius="28dp" /></shape>
     </item>
     <item android:state_pressed="true">
-        <shape><solid android:color="#DDE6F0" /><corners android:radius="12dp" /></shape>
+        <shape><solid android:color="#D9E0E8" /><corners android:radius="28dp" /></shape>
     </item>
     <item>
-        <shape><solid android:color="#1E2A38" /><corners android:radius="12dp" /></shape>
+        <shape><solid android:color="@color/surface" /><corners android:radius="28dp" /></shape>
     </item>
 </selector>

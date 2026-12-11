@@ -1,11 +1,11 @@
 <resources>
-    <color name="bg">#0B1220</color>
-    <color name="card">#131D2B</color>
-    <color name="card_focus">#22344A</color>
-    <color name="text">#E8EEF5</color>
-    <color name="muted">#8A9BB0</color>
-    <color name="green">#3DDC97</color>
-    <color name="red">#FF6B6B</color>
-    <color name="amber">#FFC857</color>
-    <color name="accent">#4FC3F7</color>
+    <color name="bg">#0A0E14</color>
+    <color name="surface">#151C26</color>
+    <color name="surface_hi">#1F2935</color>
+    <color name="text">#EEF2F7</color>
+    <color name="muted">#7F8C9D</color>
+    <color name="faint">#232C38</color>
+    <color name="green">#34D399</color>
+    <color name="red">#F87171</color>
+    <color name="amber">#FBBF24</color>
 </resources>

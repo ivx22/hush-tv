@@ -95,22 +95,23 @@ public class ListsActivity extends Activity {
         List<FilterList> lists = ListManager.snapshot(this);
         StringBuilder sig = new StringBuilder();
         List<RowAdapter.Row> rows = new ArrayList<>();
-        int text = getColor(R.color.text), muted = getColor(R.color.muted), red = getColor(R.color.red);
+        int text = getColor(R.color.text), muted = getColor(R.color.muted);
+        int green = getColor(R.color.green), red = getColor(R.color.red);
         for (FilterList f : lists) {
             String state;
-            if (f.lastError != null && f.lastUpdated == 0) state = "⚠ Download failed: " + f.lastError;
-            else if (f.lastUpdated == 0) state = f.enabled ? "Waiting to download" : "Not downloaded";
+            if (f.lastError != null && f.lastUpdated == 0) state = "Download failed: " + f.lastError;
+            else if (f.lastUpdated == 0) state = f.enabled ? "Waiting to download" : "Off";
             else {
-                state = Ui.num(f.domains) + " domains"
+                state = (f.enabled ? "On" : "Off") + " · " + Ui.num(f.domains) + " domains"
                         + (f.allows > 0 ? " + " + Ui.num(f.allows) + " exceptions" : "")
                         + " · version from " + Ui.ago(f.lastUpdated)
                         + " · checked " + Ui.ago(f.lastChecked);
-                if (f.lastError != null) state += "\n⚠ Last update failed (" + f.lastError + "); still using the previous copy";
+                if (f.lastError != null) state += "\nLast update failed (" + f.lastError + "), using the previous copy";
             }
-            String title = (f.enabled ? "●  ON    " : "○  OFF   ") + f.name;
-            rows.add(new RowAdapter.Row(title, f.description + "\n" + state,
-                    f.lastError != null && f.lastUpdated == 0 ? red : f.enabled ? text : muted, f));
-            sig.append(title).append(state).append('|');
+            boolean good = f.enabled && !(f.lastError != null && f.lastUpdated == 0);
+            rows.add(new RowAdapter.Row(f.name, f.description + "\n" + state,
+                    f.enabled ? text : muted, good ? green : red, f));
+            sig.append(f.name).append(f.enabled).append(state).append('|');
         }
         if (!sig.toString().equals(lastSignature)) {
             lastSignature = sig.toString();

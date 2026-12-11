@@ -117,17 +117,16 @@ public class LogActivity extends Activity {
         int red = getColor(R.color.red), green = getColor(R.color.green), text = getColor(R.color.text);
         List<RowAdapter.Row> rows = new ArrayList<>();
         for (QueryLog.Entry e : QueryLog.snapshot(blockedOnly, 400)) {
-            String title, why;
-            int color;
+            String why;
             switch (e.verdict) {
-                case Filter.BLOCKED_LIST: title = "BLOCKED   " + e.domain; why = "blocked by a filter list"; color = red; break;
-                case Filter.BLOCKED_RULE: title = "BLOCKED   " + e.domain; why = "blocked by your rule"; color = red; break;
-                case Filter.ALLOWED_RULE: title = "ALLOWED   " + e.domain; why = "allowed by your rule"; color = green; break;
-                default: title = e.domain; why = e.ms + " ms"; color = text; break;
+                case Filter.BLOCKED_LIST: why = "Blocked by a filter list"; break;
+                case Filter.BLOCKED_RULE: why = "Blocked by your rule"; break;
+                case Filter.ALLOWED_RULE: why = "Allowed by your rule"; break;
+                default: why = e.ms + " ms"; break;
             }
-            rows.add(new RowAdapter.Row(title,
+            rows.add(new RowAdapter.Row(e.domain,
                     time.format(new Date(e.time)) + "  ·  " + e.app + "  ·  " + Dns.typeName(e.qtype) + "  ·  " + why,
-                    color, e));
+                    text, Filter.isBlocked(e.verdict) ? red : green, e));
         }
         adapter.set(rows);
     }

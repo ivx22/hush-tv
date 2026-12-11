@@ -3,6 +3,7 @@ package tv.hush;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -21,11 +22,13 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.function.Consumer;
-import java.util.function.IntConsumer;
 
 final class Ui {
-    private static final int DIALOG = android.R.style.Theme_Material_Dialog_Alert;
+    private static final int DIALOG = R.style.HushDialog;
+
+    /** Dialog callbacks. */
+    interface OnPick { void pick(int which); }
+    interface OnText { void text(String value); }
 
     private Ui() {}
 
@@ -66,21 +69,21 @@ final class Ui {
         return b;
     }
 
-    static void choose(Activity a, String title, String[] items, int checked, IntConsumer pick) {
+    static void choose(Activity a, String title, String[] items, int checked, OnPick pick) {
         new AlertDialog.Builder(a, DIALOG)
                 .setTitle(title)
                 .setSingleChoiceItems(items, checked, (d, which) -> {
                     d.dismiss();
-                    pick.accept(which);
+                    pick.pick(which);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    static void menu(Activity a, String title, String[] items, IntConsumer pick) {
+    static void menu(Activity a, String title, String[] items, OnPick pick) {
         new AlertDialog.Builder(a, DIALOG)
                 .setTitle(title)
-                .setItems(items, (d, which) -> pick.accept(which))
+                .setItems(items, (d, which) -> pick.pick(which))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
@@ -94,7 +97,7 @@ final class Ui {
                 .show();
     }
 
-    static void input(Activity a, String title, String hint, Consumer<String> ok) {
+    static void input(Activity a, String title, String hint, OnText ok) {
         EditText e = new EditText(a);
         e.setHint(hint);
         e.setSingleLine(true);
@@ -107,13 +110,13 @@ final class Ui {
         AlertDialog d = new AlertDialog.Builder(a, DIALOG)
                 .setTitle(title)
                 .setView(box)
-                .setPositiveButton("OK", (dlg, w) -> ok.accept(e.getText().toString().trim()))
+                .setPositiveButton("OK", (dlg, w) -> ok.text(e.getText().toString().trim()))
                 .setNegativeButton("Cancel", null)
                 .create();
         e.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_DONE) {
                 d.dismiss();
-                ok.accept(e.getText().toString().trim());
+                ok.text(e.getText().toString().trim());
                 return true;
             }
             return false;
@@ -157,14 +160,15 @@ final class Rules {
 final class RowAdapter extends BaseAdapter {
     static final class Row {
         final String title, sub;
-        final int color;
+        final int color, dot; // dot 0 = no indicator
         final Object tag;
         boolean clickable = true;
 
-        Row(String title, String sub, int color, Object tag) {
+        Row(String title, String sub, int color, int dot, Object tag) {
             this.title = title;
             this.sub = sub;
             this.color = color;
+            this.dot = dot;
             this.tag = tag;
         }
     }
@@ -196,6 +200,9 @@ final class RowAdapter extends BaseAdapter {
         if (v == null) v = inflater.inflate(R.layout.row, parent, false);
         Row r = rows.get(i);
         TextView t = v.findViewById(R.id.row_title), s = v.findViewById(R.id.row_sub);
+        View dot = v.findViewById(R.id.row_dot);
+        dot.setVisibility(r.dot == 0 ? View.INVISIBLE : View.VISIBLE);
+        if (r.dot != 0) dot.setBackgroundTintList(ColorStateList.valueOf(r.dot));
         t.setText(r.title);
         t.setTextColor(r.color);
         s.setText(r.sub);

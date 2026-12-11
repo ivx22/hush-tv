@@ -3,6 +3,7 @@ package tv.hush;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -32,17 +33,17 @@ public class MainActivity extends Activity {
         }
     };
 
-    private TextView status, statusDetail, statQueries, statBlocked, statPercent, statRules;
-    private TextView updateStatus, warning, topDomains, topApps;
-    private Button toggle, update, dns, auto;
+    private View light;
+    private TextView status, detail, statBlocked, statPercent, statRules, updateStatus, warning, topDomains, topApps;
+    private Button pause, power, update;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         setContentView(R.layout.activity_main);
+        light = findViewById(R.id.status_light);
         status = findViewById(R.id.status);
-        statusDetail = findViewById(R.id.status_detail);
-        statQueries = findViewById(R.id.stat_queries);
+        detail = findViewById(R.id.status_detail);
         statBlocked = findViewById(R.id.stat_blocked);
         statPercent = findViewById(R.id.stat_percent);
         statRules = findViewById(R.id.stat_rules);
@@ -50,26 +51,21 @@ public class MainActivity extends Activity {
         warning = findViewById(R.id.warning);
         topDomains = findViewById(R.id.top_domains);
         topApps = findViewById(R.id.top_apps);
-        toggle = findViewById(R.id.btn_toggle);
+        pause = findViewById(R.id.btn_pause);
+        power = findViewById(R.id.btn_power);
         update = findViewById(R.id.btn_update);
-        dns = findViewById(R.id.btn_dns);
-        auto = findViewById(R.id.btn_auto);
 
-        toggle.setOnClickListener(v -> {
-            if (!HushVpnService.isRunning()) {
+        pause.setOnClickListener(v -> {
+            Prefs.setFiltering(this, !Prefs.filtering(this));
+            refresh();
+        });
+        power.setOnClickListener(v -> {
+            if (HushVpnService.isRunning()) {
+                startService(new Intent(this, HushVpnService.class).setAction(HushVpnService.ACTION_STOP));
+            } else {
                 startProtection();
-                refresh();
-                return;
             }
-            boolean on = Prefs.filtering(this);
-            Ui.menu(this, "Protection", new String[]{
-                    on ? "Pause blocking (keep encrypted DNS)" : "Resume blocking",
-                    "Turn Hush off completely"}, i -> {
-                if (i == 0) Prefs.setFiltering(this, !on);
-                else startService(new android.content.Intent(this, HushVpnService.class)
-                        .setAction(HushVpnService.ACTION_STOP));
-                refresh();
-            });
+            handler.postDelayed(this::refresh, 500);
         });
         findViewById(R.id.btn_log).setOnClickListener(v -> startActivity(new Intent(this, LogActivity.class)));
         findViewById(R.id.btn_lists).setOnClickListener(v -> startActivity(new Intent(this, ListsActivity.class)));
@@ -78,21 +74,13 @@ public class MainActivity extends Activity {
             if (!ListManager.updateAllAsync(this, false)) Ui.toast(this, "An update is already running.");
             refresh();
         });
-        dns.setOnClickListener(v -> Ui.choose(this, "Send allowed lookups to (encrypted)",
-                names(), Upstream.indexOf(Prefs.upstream(this)), i -> {
-                    Prefs.setUpstream(this, Upstream.ALL[i].id);
-                    refresh();
-                }));
-        auto.setOnClickListener(v -> Ui.choose(this, "Update filter lists automatically",
-                AUTO_NAMES, autoIndex(), i -> {
-                    Prefs.setAutoUpdateHours(this, AUTO_HOURS[i]);
-                    refresh();
-                }));
+        findViewById(R.id.btn_settings).setOnClickListener(v -> settings());
 
         FilterStore.ensureLoaded(this);
         if (!ListManager.anyDownloaded(this)) ListManager.updateAllAsync(this, false);
         handleIntent(getIntent());
-        toggle.requestFocus();
+        refresh();
+        power.requestFocus();
     }
 
     @Override
@@ -101,15 +89,26 @@ public class MainActivity extends Activity {
         handleIntent(intent);
     }
 
-    /** `am start -n tv.hush.blocker/tv.hush.MainActivity --ez autostart true` starts protection. */
+    /** `am start -n tv.hush.blocker/tv.hush.MainActivity --ez autostart true` turns protection on. */
     private void handleIntent(Intent i) {
         if (i != null && i.getBooleanExtra("autostart", false) && !HushVpnService.isRunning()) startProtection();
     }
 
-    private static String[] names() {
-        String[] n = new String[Upstream.ALL.length];
-        for (int i = 0; i < n.length; i++) n[i] = Upstream.ALL[i].name;
-        return n;
+    private void settings() {
+        Upstream up = Upstream.byId(Prefs.upstream(this));
+        Ui.menu(this, "Settings", new String[]{
+                "DNS provider:  " + up.shortName,
+                "Update lists automatically:  " + AUTO_NAMES[autoIndex()]}, i -> {
+            if (i == 0) {
+                String[] names = new String[Upstream.ALL.length];
+                for (int k = 0; k < names.length; k++) names[k] = Upstream.ALL[k].name;
+                Ui.choose(this, "Send allowed lookups to (encrypted)", names,
+                        Upstream.indexOf(Prefs.upstream(this)), k -> Prefs.setUpstream(this, Upstream.ALL[k].id));
+            } else {
+                Ui.choose(this, "Update filter lists automatically", AUTO_NAMES, autoIndex(),
+                        k -> Prefs.setAutoUpdateHours(this, AUTO_HOURS[k]));
+            }
+        });
     }
 
     private int autoIndex() {
@@ -154,55 +153,62 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         boolean running = HushVpnService.isRunning(), filtering = Prefs.filtering(this);
-        Upstream up = Upstream.byId(Prefs.upstream(this));
+        String dns = Upstream.byId(Prefs.upstream(this)).shortName;
+        int color;
         if (!running) {
-            status.setText("Not running");
-            status.setTextColor(getColor(R.color.red));
-            statusDetail.setText("Press Start protection to block ads and trackers on this TV.");
-            toggle.setText("Start protection");
+            color = getColor(R.color.red);
+            status.setText("Off");
+            detail.setText("Ads and trackers are not being blocked.\nTurn on to start filtering.");
+            pause.setVisibility(View.GONE);
+            power.setText("Turn on");
         } else if (!filtering) {
+            color = getColor(R.color.amber);
             status.setText("Paused");
-            status.setTextColor(getColor(R.color.amber));
-            statusDetail.setText("Nothing is blocked right now. Lookups still go out encrypted via " + up.shortName + ".");
-            toggle.setText("Resume or turn off…");
+            detail.setText("Nothing is blocked right now.\nLookups stay encrypted via " + dns + ".");
+            pause.setVisibility(View.VISIBLE);
+            pause.setText("Resume");
+            power.setText("Turn off");
         } else {
-            status.setText("Protection on");
-            status.setTextColor(getColor(R.color.green));
-            statusDetail.setText("Filtering every app on this TV. Allowed lookups go out encrypted via " + up.shortName + ".");
-            toggle.setText("Pause or turn off…");
+            color = getColor(R.color.green);
+            status.setText("Protected");
+            detail.setText("Blocking ads and trackers in every app.\nLookups encrypted via " + dns + ".");
+            pause.setVisibility(View.VISIBLE);
+            pause.setText("Pause");
+            power.setText("Turn off");
         }
+        light.setBackgroundTintList(ColorStateList.valueOf(color));
+        if (!pause.isShown() && getCurrentFocus() == null) power.requestFocus();
 
         long q = QueryLog.totalQueries(this), b = QueryLog.totalBlocked(this);
-        statQueries.setText(Ui.num(q));
         statBlocked.setText(Ui.num(b));
         statPercent.setText(q == 0 ? "–" : String.format(Locale.US, "%.1f%%", 100.0 * b / q));
         statRules.setText(Ui.num(FilterStore.current.listBlock.size()));
 
-        dns.setText("DNS: " + up.shortName);
-        auto.setText("Auto-update: " + AUTO_NAMES[autoIndex()]);
-        update.setText(ListManager.updating ? "Updating…" : "Update lists now");
-
-        int on = 0;
-        for (FilterList f : ListManager.snapshot(this)) if (f.enabled) on++;
-        String summary = on + " lists on · last checked " + Ui.ago(Prefs.lastUpdateAll(this))
-                + (Prefs.autoUpdateHours(this) > 0 ? " · next check automatic" : " · automatic updates off");
-        String s = ListManager.status;
-        updateStatus.setText(ListManager.updating ? s : (s.isEmpty() ? summary : summary + "\n" + s));
+        update.setText(ListManager.updating ? "Updating…" : "Update lists");
+        boolean justChecked = System.currentTimeMillis() - Prefs.lastUpdateAll(this) < 120_000;
+        if (ListManager.updating || (justChecked && !ListManager.status.isEmpty())) {
+            updateStatus.setText(ListManager.status);
+        } else {
+            int on = 0;
+            for (FilterList f : ListManager.snapshot(this)) if (f.enabled) on++;
+            updateStatus.setText(on + " filter lists · checked " + Ui.ago(Prefs.lastUpdateAll(this))
+                    + " · auto-update " + AUTO_NAMES[autoIndex()].toLowerCase(Locale.ROOT));
+        }
 
         String warn = privateDnsWarning();
         warning.setVisibility(warn == null ? View.GONE : View.VISIBLE);
         warning.setText(warn);
 
-        topDomains.setText(format(QueryLog.top(false, 6), "Nothing blocked yet."));
-        topApps.setText(format(QueryLog.top(true, 6), "Nothing blocked yet."));
+        topDomains.setText(format(QueryLog.top(false, 3)));
+        topApps.setText(format(QueryLog.top(true, 3)));
     }
 
-    private static String format(List<Map.Entry<String, Integer>> l, String empty) {
-        if (l.isEmpty()) return empty;
+    private static String format(List<Map.Entry<String, Integer>> l) {
+        if (l.isEmpty()) return "–";
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, Integer> e : l) {
             if (sb.length() > 0) sb.append('\n');
-            sb.append(Ui.num(e.getValue())).append("   ").append(e.getKey());
+            sb.append(e.getKey()).append("   ").append(Ui.num(e.getValue()));
         }
         return sb.toString();
     }
@@ -214,8 +220,8 @@ public class MainActivity extends Activity {
             Network n = cm.getActiveNetwork();
             LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
             if (lp != null && lp.getPrivateDnsServerName() != null) {
-                return "⚠ Private DNS is set to " + lp.getPrivateDnsServerName() + ", which bypasses Hush. "
-                        + "Turn it off: Settings › Network & Internet › Private DNS › Off.";
+                return "Private DNS is set to " + lp.getPrivateDnsServerName() + ", which bypasses Hush. "
+                        + "Turn it off in Settings › Network & Internet › Private DNS.";
             }
         } catch (RuntimeException ignored) {
         }
