@@ -32,6 +32,15 @@ final class Prefs {
         get(c).edit().putBoolean("filtering", on).apply();
     }
 
+    /** Also catch lookups that apps send straight to public DNS servers. */
+    static boolean bypassProtection(Context c) {
+        return get(c).getBoolean("bypass_protection", true);
+    }
+
+    static void setBypassProtection(Context c, boolean on) {
+        get(c).edit().putBoolean("bypass_protection", on).apply();
+    }
+
     static boolean wantRunning(Context c) {
         return get(c).getBoolean("want_running", false);
     }

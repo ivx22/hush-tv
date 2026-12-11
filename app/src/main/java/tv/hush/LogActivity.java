@@ -124,6 +124,7 @@ public class LogActivity extends Activity {
                 case Filter.ALLOWED_RULE: why = "Allowed by your rule"; break;
                 default: why = e.ms + " ms"; break;
             }
+            if (e.via != null) why += "  ·  caught going straight to " + e.via;
             rows.add(new RowAdapter.Row(e.domain,
                     time.format(new Date(e.time)) + "  ·  " + e.app + "  ·  " + Dns.typeName(e.qtype) + "  ·  " + why,
                     text, Filter.isBlocked(e.verdict) ? red : green, e));
